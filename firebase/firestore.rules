@@ -13,7 +13,7 @@ service cloud.firestore {
     match /clubs/adk/members/{uid} {
       allow create: if request.auth != null
         && request.auth.uid == uid
-        && request.resource.data.pin == '1234';
+        && request.resource.data.pin == '6884';
       allow read: if request.auth != null && request.auth.uid == uid;
     }
 
