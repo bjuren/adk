@@ -5,7 +5,7 @@ const blank = () => ({
   version: 1,
   players: [],
   tournaments: [],
-  settings: { sheetsUrl: '', secret: '' },
+  settings: { sheetsUrl: '', secret: '', publishResults: false },
 });
 
 function load() {

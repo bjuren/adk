@@ -17,6 +17,11 @@ service cloud.firestore {
       allow read: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Resultater som klubbens nettside viser – alle kan lese, bare medlemmer kan skrive.
+    match /clubs/adk/public/{docId} {
+      allow read: if true;
+    }
+
     // Spillere, turneringer, kamper og innstillinger – kun for medlemmer.
     match /clubs/adk/{collection}/{docId} {
       allow read, write: if collection != 'members' && isMember();

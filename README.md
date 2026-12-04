@@ -71,6 +71,15 @@ Slik fungerer det under en turnering:
 - Mister et nettbrett nettet, fortsetter det å score, og endringene sendes når nettet er tilbake. Monrad må trekkes på et nettbrett som er på nett.
 - Firebase-konfigurasjonen i `js/sync.js` er ikke hemmelig. Tilgangen styres av PIN-en i reglene.
 
+## Resultater på klubbens nettside
+
+Appen kan publisere plasseringer og statistikk til nettsiden ([bjuren/klubb](https://github.com/bjuren/klubb)). Dette er av som standard, fordi spillernavn da blir offentlige.
+
+1. Publiser de oppdaterte reglene fra `firebase/firestore.rules`. De gir alle lesetilgang til dokumentet `clubs/adk/public/summary`, og ikke til noe annet.
+2. I appen: **Innstillinger → Publiser resultater på klubbens nettside**.
+
+Sammendraget oppdateres når en kamp er ferdig. Det inneholder bare navn, plasseringer og statistikk, ikke enkeltkast. Slår du publiseringen av, slettes sammendraget.
+
 ## Regler for statistikken
 
 - **3-pils snitt** = poeng ÷ piler × 3. En bust teller som 0 poeng og 3 piler.

@@ -65,7 +65,7 @@ function collect() {
     out.set(`tournaments/${t.id}`, meta);
     for (const m of matches) out.set(`matches/${m.id}`, { ...m, tid: t.id });
   }
-  out.set('meta/settings', { sheetsUrl: db.settings.sheetsUrl || '', secret: db.settings.secret || '' });
+  out.set('meta/settings', { sheetsUrl: db.settings.sheetsUrl || '', secret: db.settings.secret || '', publishResults: !!db.settings.publishResults });
   return out;
 }
 
@@ -142,6 +142,62 @@ function push() {
   }
 }
 
+/* ---------- Offentlige resultater (klubbens nettside) ---------- */
+let lastSummary = null;
+let pubTimer;
+const STAT_KEYS = ['played', 'won', 'legsWon', 'legsLost', 'points', 'darts', 'f9Points', 'f9Darts', 't100', 't140', 't180', 'bestLeg', 'highFinish'];
+
+/** Sammendrag som nettsiden leser: kun navn, plasseringer og statistikk fra ferdige kamper. */
+export function buildSummary() {
+  const name = (id) => db.players.find((p) => p.id === id)?.name || 'Ukjent';
+  return {
+    v: 1,
+    tournaments: db.tournaments
+      .map((t) => {
+        const st = L.statsFor(t.matches);
+        const fs = L.finalStandings(t);
+        return {
+          id: t.id,
+          name: t.name,
+          date: t.date,
+          finished: !!fs,
+          players: t.playerIds.length,
+          standings: (fs || []).map(name),
+          stats: [...st.values()].map((s) => ({ name: name(s.pid), ...Object.fromEntries(STAT_KEYS.map((k) => [k, s[k] ?? null])) })),
+        };
+      })
+      .filter((t) => t.stats.length),
+  };
+}
+
+function schedulePublish() {
+  if (!ready) return;
+  clearTimeout(pubTimer);
+  pubTimer = setTimeout(publish, 3000);
+}
+
+async function publish() {
+  if (!ready) return;
+  const pubRef = F.doc(fs, 'clubs', CLUB, 'public', 'summary');
+  try {
+    if (!db.settings.publishResults) {
+      if (lastSummary !== 'OFF') {
+        lastSummary = 'OFF';
+        await F.deleteDoc(pubRef);
+      }
+      return;
+    }
+    const body = buildSummary();
+    const s = stable(body);
+    if (s === lastSummary) return;
+    lastSummary = s;
+    await F.setDoc(pubRef, { json: JSON.stringify({ ...body, updated: new Date().toISOString() }), updated: F.serverTimestamp() });
+  } catch (e) {
+    console.error('Publisering av resultater feilet', e);
+    lastSummary = null;
+  }
+}
+
 /* ---------- Motta endringer ---------- */
 function sortMatches(t) {
   const st = (m) => (m.stage === 'group' ? 0 : 1);
@@ -187,6 +243,7 @@ function applyRemote(col, id, data) {
   } else if (col === 'meta' && id === 'settings') {
     db.settings.sheetsUrl = data.sheetsUrl || '';
     db.settings.secret = data.secret || '';
+    db.settings.publishResults = !!data.publishResults;
   }
   last.set(key, stable(data));
 }
@@ -225,6 +282,7 @@ function onInitialLoad() {
   ready = true;
   saveLocal();
   push(); // laster opp det som bare finnes lokalt (f.eks. første gang)
+  schedulePublish();
   persistKeys();
   scheduleRender();
 }
@@ -256,6 +314,7 @@ function listen() {
         if (changed && ready) {
           saveLocal();
           scheduleRender();
+          schedulePublish();
         }
       },
       (err) => {
@@ -342,7 +401,10 @@ export function disconnect() {
   setStatus('off');
 }
 
-onSave(push);
+onSave(() => {
+  push();
+  schedulePublish();
+});
 
 /* ---------- Operasjoner som må være atomiske ---------- */
 const offlineError = (e) => ['unavailable', 'failed-precondition', 'deadline-exceeded'].includes(e?.code) || !navigator.onLine;

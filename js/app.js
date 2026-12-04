@@ -777,6 +777,8 @@ function viewSettings() {
       <p class="muted">Lim inn nettadressen til Apps Script-webappen (slutter på <code>/exec</code>). Se README i GitHub-repoet for oppsett – det tar ca. 5 minutter.</p>
       <label>Web app-URL<input name="sheetsUrl" value="${esc(db.settings.sheetsUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
       <label>Hemmelig nøkkel (valgfritt, må matche SECRET i skriptet)<input name="secret" value="${esc(db.settings.secret)}"></label>
+      <label class="checkline"><input type="checkbox" name="publishResults" ${db.settings.publishResults ? 'checked' : ''}>
+        <span>Publiser resultater på klubbens nettside<small>Navn, plasseringer og statistikk fra internturneringene blir synlige for alle. Krever at synk er slått på.</small></span></label>
       <div class="row gap">
         <button class="btn primary">Lagre</button>
         <button type="button" class="btn ghost" data-action="test-sheets">Send test</button>
@@ -1027,6 +1029,7 @@ document.addEventListener('submit', (e) => {
   } else if (form.dataset.form === 'settings') {
     db.settings.sheetsUrl = data.sheetsUrl.trim();
     db.settings.secret = data.secret.trim();
+    db.settings.publishResults = data.publishResults === 'on';
     save();
     toast('Lagret', 'good');
   }
