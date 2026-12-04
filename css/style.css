@@ -33,6 +33,7 @@ code { font-family: var(--mono); font-size: .9em; background: var(--surface-2); 
 .brand { display: flex; align-items: center; gap: .6rem; color: var(--text); text-decoration: none; font-weight: 700; }
 .brand img { width: 34px; height: 34px; }
 .topbar nav { display: flex; gap: .3rem; }
+.topbar .brand { margin-right: auto; }
 .topbar nav a { color: var(--muted); text-decoration: none; padding: .55rem .9rem; border-radius: 10px; font-weight: 600; }
 .topbar nav a.on { color: var(--text); background: var(--surface-2); }
 
@@ -228,3 +229,29 @@ details summary { cursor: pointer; color: var(--muted); font-weight: 600; paddin
   .mrow { grid-template-columns: 1fr auto 1fr; }
   .mrow .btn { display: none; }
 }
+
+/* ---------- Synk og brett ---------- */
+.sync { display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; font-weight: 700; color: var(--muted); text-decoration: none; padding: .35rem .7rem; border-radius: 999px; background: var(--surface-2); margin-left: auto; }
+.sync i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.sync.on i { background: var(--green); box-shadow: 0 0 0 3px rgba(47, 168, 102, .25); }
+.sync.wait i { background: var(--gold); }
+.sync.err { color: #ffb3ad; }
+.sync.err i { background: var(--red); }
+.board-banner { text-decoration: none; color: var(--text); }
+.board-card .vs { font-size: 1.7rem; margin: .3rem 0 1rem; }
+.board-card .btn.big { min-height: 72px; font-size: 1.25rem; }
+.liveline { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .6rem; background: var(--bg); border-radius: 10px; padding: .6rem .8rem; margin: .4rem 0 .8rem; }
+.liveline > span:last-child { text-align: right; }
+.liveline b { font-size: 1.4rem; font-variant-numeric: tabular-nums; margin: 0 .2rem; }
+.liveline .throwing { color: var(--green); }
+.liveline .legs { font-weight: 800; color: var(--muted); }
+.boardgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 1rem; }
+.boardtile h2 { margin: 0 0 .6rem; }
+.boardtile.live { border-color: var(--green); }
+.boardtile .badge { background: var(--surface-2); color: var(--muted); }
+.boardtile .badge.live { background: #12361f; color: #6fe09c; }
+.vsline { font-size: 1.1rem; font-weight: 600; }
+.board-head { margin-bottom: 1rem; }
+.bno { display: block; font-size: .7rem; color: var(--green); font-weight: 800; text-transform: uppercase; }
+.sc-players.spectate { height: 300px; margin: 1rem 0; }
+label.board-select { margin-top: 1rem; }

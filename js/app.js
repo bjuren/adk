@@ -4,6 +4,7 @@ import { db, save, getT, getP, replaceDb, resetDb } from './store.js';
 import { actions, ui, $, $$, esc, pname, num, dash, toast, modal, closeModal, go, today, fmtDate } from './ui.js';
 import { viewMatch, scorerKey } from './scorer.js';
 import * as X from './export.js';
+import * as S from './sync.js';
 
 const app = $('#app');
 const BEST_OF = [1, 3, 5, 7, 9, 11, 13];
@@ -23,14 +24,15 @@ function render() {
     const t = getT(a);
     const m = t.matches.find((x) => x.id === b);
     html = m ? viewMatch(t, m) : viewTournament(t);
-    full = !!m && m.status === 'live';
+    full = !!m && m.status === 'live' && (!m.device || m.device === S.getDeviceId());
   } else if (route === 'players') html = viewPlayers();
   else if (route === 'p' && getP(a)) html = viewPlayer(getP(a));
   else if (route === 'settings') html = viewSettings();
+  else if (route === 'board') html = viewBoard();
   else html = viewHome();
 
   document.body.classList.toggle('fullscreen', full);
-  const active = route === 'players' || route === 'p' ? 'players' : route === 'settings' ? 'settings' : 'home';
+  const active = route === 'players' || route === 'p' ? 'players' : route === 'settings' ? 'settings' : route === 'board' ? 'board' : 'home';
   app.innerHTML = (full ? '' : header(active)) + `<main>${html}</main>`;
 }
 ui.render = render;
@@ -40,7 +42,9 @@ function header(active) {
   return `
   <header class="topbar">
     <a class="brand" href="#/"><img src="icons/icon.svg" alt=""><span>Årdal Dartklubb</span></a>
+    ${S.syncBadge()}
     <nav>
+      ${S.getBoard() ? link('#/board', 'board', `Brett ${S.getBoard()}`) : ''}
       ${link('#/', 'home', 'Turneringer')}
       ${link('#/players', 'players', 'Spillere')}
       ${link('#/settings', 'settings', 'Innstillinger')}
@@ -66,6 +70,7 @@ function viewHome() {
       <h1>Turneringer</h1>
       <button class="btn primary" data-action="new-t">+ Ny turnering</button>
     </div>
+    ${S.getBoard() ? `<a class="card highlight row between board-banner" href="#/board"><span>Dette nettbrettet er <b>Brett ${S.getBoard()}</b></span><span class="btn primary">Gå til brettet →</span></a>` : ''}
     ${!db.players.length ? `<div class="card empty"><p>Start med å legge inn klubbens spillere.</p><a class="btn primary" href="#/players">Legg til spillere</a></div>` : ''}
     ${list.length ? `<div class="cards">${list.map((t) => {
       const [label, cls] = tournamentStatus(t);
@@ -108,6 +113,7 @@ function newDraft() {
     playoff: 'monrad',
     monradDraw: 'seed',
     monradLegs: [3, 3, 3, 3, 5, 5, 5],
+    boards: 2,
     groups: null,
   };
 }
@@ -152,6 +158,9 @@ function viewNew() {
         <label>Dato<input type="date" data-bind="date" value="${d.date}"></label>
         <label>Spill
           <select data-bind="startScore" data-type="num">${[301, 501, 701].map((v) => opt(v, d.startScore, `${v} (double out)`)).join('')}</select>
+        </label>
+        <label>Antall brett
+          <select data-bind="boards" data-type="num">${[1, 2, 3, 4, 5, 6, 7, 8].map((v) => opt(v, d.boards, `${v} brett`)).join('')}</select>
         </label>
       </div>
     </div>
@@ -307,6 +316,7 @@ actions['create-t'] = () => {
     name: d.name.trim() || 'Internturnering',
     date: d.date || today(),
     startScore: d.startScore,
+    boards: d.boards || 1,
     playerIds: [...d.playerIds],
     config: {
       numGroups: d.numGroups,
@@ -339,14 +349,16 @@ function viewTournament(t, tab) {
   if (t.monrad) L.resolveMonrad(t);
   const fs = L.finalStandings(t);
   const tabs = [];
+  if (S.syncEnabled() || S.getBoard() || (t.boards || 1) > 1) tabs.push(['boards', 'Brett']);
   if (t.groups.length) tabs.push(['groups', 'Grupper']);
   if (t.config.playoff === 'monrad') tabs.push(['monrad', 'Monrad']);
   tabs.push(['stats', 'Statistikk'], ['result', 'Resultat'], ['export', 'Eksport']);
-  if (!tab || !tabs.some(([k]) => k === tab)) tab = fs ? 'result' : t.monrad ? 'monrad' : tabs[0][0];
+  if (!tab || !tabs.some(([k]) => k === tab)) tab = fs ? 'result' : t.monrad ? 'monrad' : t.groups.length ? 'groups' : tabs[0][0];
   const [label, cls] = tournamentStatus(t);
 
   let body = '';
-  if (tab === 'groups') body = tabGroups(t);
+  if (tab === 'boards') body = tabBoards(t);
+  else if (tab === 'groups') body = tabGroups(t);
   else if (tab === 'monrad') body = tabMonrad(t);
   else if (tab === 'stats') body = tabStats(t);
   else if (tab === 'result') body = tabResult(t, fs);
@@ -386,7 +398,7 @@ function matchRow(t, m) {
   return `
   <div class="mrow ${m.status}" ${ready ? `data-action="open-m" data-t="${t.id}" data-m="${m.id}"` : ''}>
     ${name(0)}
-    <span class="sc">${m.status === 'pending' ? 'mot' : `${lw[0]} – ${lw[1]}`}</span>
+    <span class="sc">${m.status === 'pending' ? (m.board ? `<small class="bno">Brett ${m.board}</small>` : 'mot') : `${lw[0]} – ${lw[1]}`}${m.status === 'live' && m.board ? `<small class="bno">B${m.board}</small>` : ''}</span>
     ${name(1)}
     ${ready ? `<button class="btn sm ${m.status === 'live' ? 'primary' : done ? 'ghost' : ''}">${btn}</button>` : '<span></span>'}
   </div>`;
@@ -420,7 +432,7 @@ function tabGroups(t) {
   </div>` : t.config.playoff === 'monrad' && !t.monrad ? `
   <div class="card highlight row between">
     <div><h2>Gruppespillet er ferdig</h2><p class="muted">Trekk Monrad runde 1 ${t.config.monradDraw === 'random' ? '(tilfeldig)' : 'etter gruppeplassering'}.</p></div>
-    <button class="btn primary big" data-action="start-monrad">Trekk Monrad</button>
+    <button class="btn primary big" data-action="start-monrad" data-t="${t.id}">Trekk Monrad</button>
   </div>` : ''}
   <div class="groups">
     ${t.groups.map((g) => {
@@ -444,12 +456,14 @@ function tabGroups(t) {
   </div>`;
 }
 
-actions['start-monrad'] = () => {
-  const { t } = curT();
+actions['start-monrad'] = async (el) => {
+  const t = getT(el.dataset.t) || curT().t;
   if (!L.groupStageDone(t) || t.monrad) return;
-  L.startMonrad(t);
+  el.disabled = true;
+  const r = await S.startMonradSafe(t);
+  if (!r.ok) toast(r.error, 'bad');
   save();
-  go(`#/t/${t.id}/monrad`);
+  go(S.getBoard() ? '#/board' : `#/t/${t.id}/monrad`);
 };
 
 function curT() {
@@ -463,11 +477,11 @@ function tabMonrad(t) {
   }
   const ms = t.matches.filter((m) => m.stage === 'monrad');
   const cols = [];
-  for (let r = 1; r <= t.monrad.rounds; r++) {
+  for (let r = 1; r <= t.monrad?.rounds; r++) {
     const round = ms.filter((m) => m.round === r && !(m.p1 === L.BYE && m.p2 === L.BYE)).sort((a, b) => a.places[0] - b.places[0] || a.order - b.order);
     const groups = [];
     for (const m of round) {
-      const lbl = L.placeLabel(m.places, r === t.monrad.rounds);
+      const lbl = L.placeLabel(m.places, r === t.monrad?.rounds);
       const last = groups[groups.length - 1];
       if (last && last.lbl === lbl) last.ms.push(m);
       else groups.push({ lbl, ms: [m] });
@@ -757,6 +771,7 @@ function viewSettings() {
   return `
   <section class="page narrow">
     <h1>Innstillinger</h1>
+    ${syncSection()}
     <form class="card" data-form="settings">
       <h2>Google Sheets</h2>
       <p class="muted">Lim inn nettadressen til Apps Script-webappen (slutter på <code>/exec</code>). Se README i GitHub-repoet for oppsett – det tar ca. 5 minutter.</p>
@@ -811,6 +826,174 @@ actions['reset'] = () => {
 };
 
 /* ================================================================== */
+/* Brett – flere nettbrett                                             */
+/* ================================================================== */
+
+function stageLabel(t, m) {
+  return m.stage === 'group'
+    ? `Gruppe ${m.group} · Runde ${m.round}`
+    : `Monrad R${m.round} · ${L.placeLabel(m.places, m.round === t.monrad?.rounds)}`;
+}
+
+function liveLine(t, m) {
+  const ls = L.liveScore(t, m);
+  if (!ls) return '';
+  const side = (i) => `<span class="${ls.toThrow === i ? 'throwing' : ''}">${esc(pname(L.playerAt(m, i)))} <b>${ls.rem[i]}</b></span>`;
+  return `<div class="liveline">${side(0)}<span class="legs">${ls.legs[0]} – ${ls.legs[1]}</span>${side(1)}</div>`;
+}
+
+function waitingText(t) {
+  if (t.groups.length && !t.monrad && L.groupStageDone(t) && t.config.playoff === 'monrad') {
+    return `<p>Gruppespillet er ferdig.</p><button class="btn primary" data-action="start-monrad" data-t="${t.id}">Trekk Monrad</button>`;
+  }
+  return '<p class="muted">Ingen ledige kamper akkurat nå – spillerne står i andre kamper. Siden oppdateres automatisk.</p>';
+}
+
+function viewBoard() {
+  const b = S.getBoard();
+  if (!b) {
+    return `<section class="page narrow"><div class="card empty"><p>Dette nettbrettet er ikke satt opp som et brett.</p><a class="btn primary" href="#/settings">Velg brett</a></div></section>`;
+  }
+  for (const t of db.tournaments) if (t.monrad) L.resolveMonrad(t);
+  const active = db.tournaments.filter((t) => !L.finalStandings(t)).sort((a, c) => (c.date || '').localeCompare(a.date || ''));
+  return `
+  <section class="page narrow">
+    <div class="page-head"><h1>Brett ${b}</h1>${S.syncEnabled() ? '' : '<a class="btn sm ghost" href="#/settings">Synk er av</a>'}</div>
+    ${active.length ? active.map((t) => {
+      const cur = L.boardMatch(t, b);
+      const next = cur ? null : L.nextAvailableMatch(t);
+      return `
+      <div class="card board-card">
+        <p class="eyebrow">${esc(t.name)}</p>
+        ${cur ? `
+          <p class="muted">${esc(stageLabel(t, cur))} · Best of ${cur.bestOf}</p>
+          <h2 class="vs">${esc(pname(cur.p1))} <span>mot</span> ${esc(pname(cur.p2))}</h2>
+          ${cur.status === 'live' ? liveLine(t, cur) : ''}
+          <div class="row gap">
+            <button class="btn primary big" data-action="open-m" data-t="${t.id}" data-m="${cur.id}">${cur.status === 'live' ? 'Fortsett kampen' : 'Start kampen'}</button>
+            ${cur.status === 'pending' ? `<button class="btn ghost" data-action="unassign" data-t="${t.id}" data-m="${cur.id}">Gi fra deg</button>` : ''}
+          </div>`
+        : next ? `
+          <p class="muted">Neste ledige kamp · ${esc(stageLabel(t, next))}</p>
+          <h2 class="vs">${esc(pname(next.p1))} <span>mot</span> ${esc(pname(next.p2))}</h2>
+          <button class="btn primary big" data-action="claim" data-t="${t.id}" data-m="${next.id}">Spill denne kampen på brett ${b}</button>`
+        : waitingText(t)}
+      </div>`;
+    }).join('') : '<div class="card empty"><p>Ingen aktive turneringer.</p><a class="btn primary" href="#/">Turneringer</a></div>'}
+  </section>`;
+}
+
+function tabBoards(t) {
+  const n = Math.max(t.boards || 1, ...t.matches.map((m) => m.board || 0));
+  const free = t.matches.filter(L.isPlayable).filter((m) => !m.board).length;
+  const live = t.matches.filter((m) => m.status === 'live' && !m.board);
+  const boards = Array.from({ length: n }, (_, i) => i + 1).map((b) => {
+    const cur = L.boardMatch(t, b);
+    return `
+    <div class="card boardtile ${cur?.status === 'live' ? 'live' : ''}">
+      <div class="row between"><h2>Brett ${b}</h2>${cur ? `<span class="badge ${cur.status === 'live' ? 'live' : ''}">${cur.status === 'live' ? 'Spilles' : 'Klar'}</span>` : '<span class="badge">Ledig</span>'}</div>
+      ${cur ? `
+        <p class="muted small">${esc(stageLabel(t, cur))} · Bo${cur.bestOf}</p>
+        ${cur.status === 'live' ? liveLine(t, cur) : `<p class="vsline">${esc(pname(cur.p1))} <span class="muted">mot</span> ${esc(pname(cur.p2))}</p>`}
+        <div class="row gap">
+          <button class="btn sm" data-action="open-m" data-t="${t.id}" data-m="${cur.id}">${cur.status === 'live' ? 'Se' : 'Åpne'}</button>
+          ${cur.status === 'pending' ? `<button class="btn sm ghost" data-action="unassign" data-t="${t.id}" data-m="${cur.id}">Frigjør</button>` : ''}
+        </div>`
+      : `<button class="btn sm primary" data-action="assign-next" data-t="${t.id}" data-b="${b}" ${L.finalStandings(t) ? 'disabled' : ''}>Sett opp neste kamp</button>`}
+    </div>`;
+  });
+  return `
+  <div class="row between wrap board-head">
+    <p class="muted">${free} kamp${free === 1 ? '' : 'er'} klar${free === 1 ? '' : 'e'} til å spilles. Brettene henter selv neste kamp, eller du kan sette dem opp her.</p>
+    <span class="row gap"><span class="muted">Antall brett</span>
+      <button class="icon" data-action="boards" data-t="${t.id}" data-d="-1">−</button><b>${n}</b>
+      <button class="icon" data-action="boards" data-t="${t.id}" data-d="1">+</button></span>
+  </div>
+  <div class="boardgrid">${boards.join('')}</div>
+  ${live.length ? `<div class="card"><h2>Pågår uten brett</h2>${live.map((m) => `<div class="mwrap"><span></span>${matchRow(t, m)}</div>`).join('')}</div>` : ''}
+  ${!free && !L.finalStandings(t) ? `<div class="card">${waitingText(t)}</div>` : ''}`;
+}
+
+actions['claim'] = async (el) => {
+  const t = getT(el.dataset.t);
+  const m = t.matches.find((x) => x.id === el.dataset.m);
+  el.disabled = true;
+  const r = await S.claimMatch(t, m, S.getBoard());
+  if (!r.ok) {
+    toast(r.error, 'bad');
+    render();
+    return;
+  }
+  save();
+  go(`#/m/${t.id}/${m.id}`);
+};
+
+actions['assign-next'] = async (el) => {
+  const t = getT(el.dataset.t);
+  const m = L.nextAvailableMatch(t);
+  if (!m) return toast('Ingen ledige kamper akkurat nå');
+  el.disabled = true;
+  const r = await S.claimMatch(t, m, Number(el.dataset.b));
+  if (!r.ok) toast(r.error, 'bad');
+  else save();
+  render();
+};
+
+actions['unassign'] = (el) => {
+  const t = getT(el.dataset.t);
+  const m = t.matches.find((x) => x.id === el.dataset.m);
+  if (m.status !== 'pending') return;
+  m.board = null;
+  save();
+  render();
+};
+
+actions['boards'] = (el) => {
+  const t = getT(el.dataset.t);
+  const used = Math.max(0, ...t.matches.filter((m) => m.status !== 'done').map((m) => m.board || 0));
+  t.boards = Math.min(12, Math.max(1, used, (t.boards || 1) + Number(el.dataset.d)));
+  save();
+  render();
+};
+
+function syncSection() {
+  const st = S.sync.status;
+  const b = S.getBoard();
+  const statusText = {
+    off: 'Av – data lagres bare på dette nettbrettet.',
+    connecting: 'Kobler til…',
+    needPin: 'Skriv inn klubbens PIN for å koble til.',
+    online: 'Tilkoblet ✓ – endringer deles med de andre nettbrettene med en gang.',
+    offline: 'Uten nett – endringer sendes når nettet er tilbake.',
+    error: 'Feil: ' + esc(S.sync.error),
+  }[st];
+  const connected = ['online', 'offline', 'connecting'].includes(st) && S.syncEnabled();
+  return `
+  <div class="card">
+    <h2>Flere nettbrett</h2>
+    <p>${statusText}</p>
+    ${connected ? `<button class="btn ghost sm" data-action="disconnect">Koble fra dette nettbrettet</button>` : `
+    <form class="row gap" data-form="connect">
+      <input name="pin" type="password" inputmode="numeric" placeholder="Klubb-PIN" autocomplete="off" required>
+      <button class="btn primary">Koble til</button>
+    </form>
+    <p class="muted small">Første nettbrett som kobler til laster opp spillerne og turneringene sine. De neste henter dem.</p>`}
+    <label class="board-select">Dette nettbrettet er
+      <select id="board-select">
+        <option value="0" ${!b ? 'selected' : ''}>Hovednettbrett (ikke et fast brett)</option>
+        ${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${b === i + 1 ? 'selected' : ''}>Brett ${i + 1}</option>`).join('')}
+      </select>
+    </label>
+  </div>`;
+}
+
+actions['disconnect'] = () => {
+  if (!confirm('Koble fra? Data på dette nettbrettet blir liggende, men oppdateres ikke lenger fra de andre.')) return;
+  S.disconnect();
+  render();
+};
+
+/* ================================================================== */
 /* Hendelser                                                           */
 /* ================================================================== */
 
@@ -834,6 +1017,13 @@ document.addEventListener('submit', (e) => {
       render();
       $('[data-form="add-player"] input')?.focus();
     }
+  } else if (form.dataset.form === 'connect') {
+    const btn = form.querySelector('button');
+    btn.disabled = true;
+    S.connect(data.pin).then((r) => {
+      toast(r.ok ? 'Tilkoblet ✓' : r.error, r.ok ? 'good' : 'bad');
+      render();
+    });
   } else if (form.dataset.form === 'settings') {
     db.settings.sheetsUrl = data.sheetsUrl.trim();
     db.settings.secret = data.secret.trim();
@@ -867,6 +1057,11 @@ document.addEventListener('change', (e) => {
   if (el.matches('select[data-bind]')) {
     bindValue(el);
     draftChanged();
+    render();
+  }
+  if (el.id === 'board-select') {
+    S.setBoard(Number(el.value));
+    toast(Number(el.value) ? `Dette nettbrettet er nå Brett ${el.value}` : 'Dette er hovednettbrettet', 'good');
     render();
   }
   if (el.id === 'restore' && el.files[0]) {
@@ -906,4 +1101,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
+if (S.getBoard() && (!location.hash || location.hash === '#/')) location.replace('#/board');
 render();
+S.startSync().then(render);

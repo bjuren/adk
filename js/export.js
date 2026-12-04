@@ -37,7 +37,7 @@ export function matchRows(t) {
       const lw = L.legsWon(m);
       const a = st(m, m.p1);
       const b = st(m, m.p2);
-      const fase = m.stage === 'group' ? `Gruppe ${m.group}` : `Monrad R${m.round} (${L.placeLabel(m.places, m.round === t.monrad.rounds)})`;
+      const fase = m.stage === 'group' ? `Gruppe ${m.group}` : `Monrad R${m.round} (${L.placeLabel(m.places, m.round === t.monrad?.rounds)})`;
       return [
         fase, m.round, pname(m.p1), lw[0], lw[1], pname(m.p2), pname(L.winnerId(m)), m.bestOf,
         m.manual ? '' : r2(L.avg3(a.points, a.darts)), m.manual ? '' : r2(L.avg3(b.points, b.darts)),

@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// Regler for ADK-appen. Bytt ut 1234 med klubbens PIN før du publiserer.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isMember() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/clubs/adk/members/$(request.auth.uid));
+    }
+
+    // Et nettbrett blir medlem ved å oppgi riktig PIN én gang.
+    match /clubs/adk/members/{uid} {
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.pin == '1234';
+      allow read: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Spillere, turneringer, kamper og innstillinger – kun for medlemmer.
+    match /clubs/adk/{collection}/{docId} {
+      allow read, write: if collection != 'members' && isMember();
+    }
+  }
+}

@@ -13,6 +13,7 @@ Ingen server og ingen innlogging: appen er statiske filer, og all data lagres p�
 - **Scoring**: talltastatur og hurtigknapper (26, 41, 45, 60, 81, 85, 100, 140, 180), «Utgang», «Bust» og «Angre». Viser restscore, utgangsforslag, legs og snitt. Spør hvor mange piler som ble brukt på utgangen. Sjekker for bust og ugyldige scorer. Skjermen holdes våken, og Bluetooth-tastatur fungerer.
 - **Statistikk per spiller**: 3-pils snitt, første 9-snitt, 100+, 140+, 180, beste leg (færrest piler), høyeste utgang, legs og kamper.
 - **Eksport**: til Google Sheets (egne faner per turnering, en totalfane og en oversiktsfane), som CSV, eller kopiert for å lime inn.
+- **Flere nettbrett**: synkronisering via Firebase. Hvert nettbrett settes opp som et brett og henter selv neste ledige kamp. To brett kan ikke starte samme kamp, og hovednettbrettet viser alle brett med live stilling.
 - **Sikkerhetskopi**: last ned og gjenopprett all data som JSON.
 - Kan installeres på startskjermen og virker uten nett når den er lastet.
 
@@ -47,6 +48,29 @@ Etter dette trykker du **Eksport → Send til Google Sheets** i en turnering. Di
 
 Du kan sende flere ganger underveis. Fanene blir overskrevet med siste stand.
 
+## Flere nettbrett (Firebase)
+
+Appen er koblet til Firebase-prosjektet `adk-dart`. Dette gjøres én gang i [Firebase-konsollen](https://console.firebase.google.com/project/adk-dart):
+
+1. **Authentication → Sign-in method**: slå på **Anonymous**.
+2. **Authentication → Settings → Authorized domains**: legg til `bjuren.github.io`.
+3. **Firestore Database**: opprett databasen i **produksjonsmodus**, med lokasjon i Europa (f.eks. `europe-north1`).
+4. **Firestore Database → Rules**: lim inn innholdet fra [`firebase/firestore.rules`](firebase/firestore.rules). Bytt `1234` med klubbens PIN, og trykk **Publish**.
+
+Deretter gjør du dette på hvert nettbrett:
+
+1. Åpne appen og gå til **Innstillinger → Flere nettbrett**.
+2. Skriv inn klubb-PIN og trykk **Koble til**. Det første nettbrettet laster opp spillerne og turneringene sine.
+3. Velg **Dette nettbrettet er**: «Hovednettbrett» eller «Brett 1», «Brett 2» osv.
+
+Slik fungerer det under en turnering:
+
+- **Brett-nettbrett** åpner til brettvisningen. Der trykker du **Spill denne kampen**, og appen velger neste kamp der ingen av spillerne står i en annen kamp.
+- **Hovednettbrettet** har fanen **Brett** i turneringen, med live restscore for hvert brett. Der kan du også sette opp neste kamp på et brett selv.
+- En kamp kan bare startes på ett nettbrett. Åpner du en kamp som spilles et annet sted, vises den bare. Bruk **Ta over scoringen** hvis et nettbrett går tomt for strøm.
+- Mister et nettbrett nettet, fortsetter det å score, og endringene sendes når nettet er tilbake. Monrad må trekkes på et nettbrett som er på nett.
+- Firebase-konfigurasjonen i `js/sync.js` er ikke hemmelig. Tilgangen styres av PIN-en i reglene.
+
 ## Regler for statistikken
 
 - **3-pils snitt** = poeng ÷ piler × 3. En bust teller som 0 poeng og 3 piler.
@@ -76,4 +100,7 @@ python3 -m http.server 8000
 | `js/scorer.js` | Scoringsskjermen |
 | `js/export.js` | Google Sheets, CSV og utklippstavle |
 | `js/store.js` | Lagring (localStorage) |
+| `js/sync.js` | Synk mellom nettbrett (Firestore) og brett-reservering |
+| `js/vendor/firebase.js` | Firebase SDK 13.4 (app, auth, firestore), bygget med esbuild |
+| `firebase/firestore.rules` | Sikkerhetsregler med klubb-PIN |
 | `google-apps-script/Code.gs` | Mottaker i Google Sheets |

@@ -548,6 +548,7 @@ export function finalStandings(t) {
     for (const pid of t.monrad.eliminated || []) out.push(pid);
     return out;
   }
+  if (t.config?.playoff === 'monrad') return null; // Monrad er ikke trukket ennå
   if (t.groups.length) {
     if (t.matches.some((m) => m.stage === 'group' && m.status !== 'done')) return null;
     for (const tier of rankAcrossGroups(t)) for (const r of tier) out.push(r.pid);
@@ -587,4 +588,41 @@ export function placeLabel(places, isLastRound) {
     return `Om ${a}. plass`;
   }
   return `Plass ${a}–${b}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Brett (flere nettbrett)                                             */
+/* ------------------------------------------------------------------ */
+
+/** Spillere som står i en pågående kamp eller er satt opp på et brett. */
+export function busyPlayers(t) {
+  const s = new Set();
+  for (const m of t.matches) {
+    if (m.status === 'live' || (m.board && m.status === 'pending')) {
+      s.add(m.p1);
+      s.add(m.p2);
+    }
+  }
+  return s;
+}
+
+export const isPlayable = (m) => m.status === 'pending' && m.p1 && m.p2 && m.p1 !== BYE && m.p2 !== BYE;
+
+/** Neste kamp som kan spilles nå (ingen av spillerne er opptatt). */
+export function nextAvailableMatch(t, exclude = new Set()) {
+  const busy = busyPlayers(t);
+  const cands = t.matches.filter((m) => isPlayable(m) && !m.board && !exclude.has(m.id) && !busy.has(m.p1) && !busy.has(m.p2));
+  const st = (m) => (m.stage === 'group' ? 0 : 1);
+  cands.sort((a, b) => st(a) - st(b) || a.round - b.round || (a.places?.[0] ?? 0) - (b.places?.[0] ?? 0) || (a.order ?? 0) - (b.order ?? 0));
+  return cands[0] || null;
+}
+
+/** Kampen som står på (eller er satt opp på) et brett. */
+export const boardMatch = (t, board) =>
+  t.matches.find((m) => m.board === board && (m.status === 'live' || m.status === 'pending'));
+
+export function liveScore(t, m) {
+  const leg = currentLeg(m);
+  if (!leg) return null;
+  return { rem: [remaining(t.startScore, leg, 0), remaining(t.startScore, leg, 1)], toThrow: toThrow(m, leg), legs: legsWon(m) };
 }

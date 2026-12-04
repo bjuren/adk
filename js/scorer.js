@@ -2,6 +2,7 @@
 import * as L from './logic.js';
 import { db, save, getT } from './store.js';
 import { actions, ui, esc, pname, num, toast, modal, closeModal, go, $ } from './ui.js';
+import { claimMatch, getBoard, getDeviceId } from './sync.js';
 
 let input = '';
 let activeMatchId = null;
@@ -19,8 +20,8 @@ function ctx() {
 function matchTitle(t, m) {
   const stage = m.stage === 'group'
     ? `Gruppe ${m.group} · Runde ${m.round}`
-    : `Monrad runde ${m.round} · ${L.placeLabel(m.places, m.round === t.monrad.rounds)}`;
-  return `${stage} · Best of ${m.bestOf} · ${t.startScore}`;
+    : `Monrad runde ${m.round} · ${L.placeLabel(m.places, m.round === t.monrad?.rounds)}`;
+  return `${m.board ? `Brett ${m.board} · ` : ''}${stage} · Best of ${m.bestOf} · ${t.startScore}`;
 }
 
 async function keepAwake() {
@@ -41,9 +42,39 @@ export function viewMatch(t, m) {
   }
   if (m.status === 'done' || m.status === 'bye') return viewSummary(t, m);
   if (m.status === 'pending' || !m.legs.length) return viewStart(t, m);
+  if (m.device && m.device !== getDeviceId()) return viewSpectate(t, m);
   keepAwake();
   return viewScorer(t, m);
 }
+
+/* ---------- Kamp som scores på et annet nettbrett ---------- */
+function viewSpectate(t, m) {
+  const leg = L.currentLeg(m);
+  const lw = L.legsWon(m);
+  const side = (i) => `
+    <div class="sc-player ${leg && L.toThrow(m, leg) === i ? 'active' : ''}">
+      <div class="sc-name">${esc(pname(L.playerAt(m, i)))}</div>
+      <div class="sc-legs">${Array.from({ length: L.legsToWin(m.bestOf) }, (_, k) => `<i class="${k < lw[i] ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="sc-rem">${leg ? L.remaining(t.startScore, leg, i) : '–'}</div>
+    </div>`;
+  return `
+  <section class="page narrow">
+    <button class="btn ghost" data-action="sc-back">← Tilbake</button>
+    <p class="eyebrow">${esc(matchTitle(t, m))}</p>
+    <p class="warnbox">Denne kampen scores på ${m.board ? `brett ${m.board}` : 'et annet nettbrett'}. Stillingen oppdateres automatisk her.</p>
+    <div class="sc-players spectate">${side(0)}${side(1)}</div>
+    <button class="btn ghost" data-action="sc-takeover">Ta over scoringen på dette nettbrettet</button>
+  </section>`;
+}
+
+actions['sc-takeover'] = () => {
+  const { m } = ctx();
+  if (!confirm('Ta over scoringen? Det andre nettbrettet må slutte å taste for denne kampen.')) return;
+  m.device = getDeviceId();
+  const b = getBoard();
+  if (b) m.board = b;
+  persist();
+};
 
 /* ---------- Start: hvem kaster først ---------- */
 function viewStart(t, m) {
@@ -224,12 +255,18 @@ function submit(score) {
 actions['sc-back'] = () => {
   const { t } = ctx();
   closeModal();
-  go(t ? `#/t/${t.id}` : '#/');
+  go(getBoard() ? '#/board' : t ? `#/t/${t.id}` : '#/');
 };
 
-actions['sc-start'] = (el) => {
-  const { m } = ctx();
-  L.startMatch(m, Number(el.dataset.p));
+actions['sc-start'] = async (el) => {
+  const { t, m } = ctx();
+  for (const b of document.querySelectorAll('[data-action=sc-start]')) b.disabled = true;
+  const r = await claimMatch(t, m, m.board || getBoard(), Number(el.dataset.p));
+  if (!r.ok) {
+    toast(r.error, 'bad');
+    ui.render();
+    return;
+  }
   persist();
 };
 
@@ -297,7 +334,7 @@ actions['sc-confirm'] = () => {
   closeModal();
   if (t.monrad) L.resolveMonrad(t);
   save();
-  go(`#/t/${t.id}`);
+  go(getBoard() ? '#/board' : `#/t/${t.id}`);
 };
 
 actions['sc-reopen'] = () => {
@@ -306,6 +343,7 @@ actions['sc-reopen'] = () => {
   if (!confirm('Åpne kampen igjen? Siste kast angres, og kamper som avhenger av resultatet nullstilles.')) return;
   L.resetDependents(t, m);
   L.undoVisit(m);
+  m.device = getDeviceId();
   persist();
 };
 

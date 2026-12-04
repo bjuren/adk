@@ -20,7 +20,17 @@ function load() {
 
 export const db = load();
 
+const saveHooks = [];
+export const onSave = (fn) => saveHooks.push(fn);
+
+/** Lagrer lokalt og sender endringer til skyen (hvis synk er på). */
 export function save() {
+  saveLocal();
+  for (const h of saveHooks) h();
+}
+
+/** Lagrer kun lokalt (brukes når endringer kommer fra skyen). */
+export function saveLocal() {
   try {
     localStorage.setItem(KEY, JSON.stringify(db));
   } catch (e) {

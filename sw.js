@@ -1,8 +1,8 @@
 // Enkel offline-støtte: nettverk først, cache som reserve.
-const CACHE = 'adk-v1';
+const CACHE = 'adk-v2';
 const FILES = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg',
-  'js/app.js', 'js/logic.js', 'js/store.js', 'js/ui.js', 'js/scorer.js', 'js/export.js',
+  'js/app.js', 'js/logic.js', 'js/store.js', 'js/ui.js', 'js/scorer.js', 'js/export.js', 'js/sync.js', 'js/vendor/firebase.js',
 ];
 
 self.addEventListener('install', (e) => {
