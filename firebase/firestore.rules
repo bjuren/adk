@@ -1,30 +1,75 @@
 rules_version = '2';
 
-// Regler for ADK-appen. Bytt ut 1234 med klubbens PIN før du publiserer.
+// Regler for ADK-appen. Denne filen inneholder ingen PIN og kan ligge åpent på GitHub.
+//
+// - Hovednettbrett (admin): blir medlem med admin-PIN-en, som ligger i dokumentet
+//   clubs/adk/config/admin (feltet "pin"). Lag det for hånd i Firebase-konsollen. Ingen kan lese det.
+// - Brett-nettbrett: blir med i én turnering med turneringens PIN, som appen lager når turneringen opprettes.
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function signedIn() {
+      return request.auth != null;
+    }
     function isMember() {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/clubs/adk/members/$(request.auth.uid));
+      return signedIn() && exists(/databases/$(database)/documents/clubs/adk/members/$(request.auth.uid));
+    }
+    function isGuest() {
+      return signedIn() && exists(/databases/$(database)/documents/clubs/adk/guests/$(request.auth.uid));
+    }
+    // Brett-nettbrett som er med i turneringen tid, med gjeldende PIN.
+    function isGuestOf(tid) {
+      let g = get(/databases/$(database)/documents/clubs/adk/guests/$(request.auth.uid)).data;
+      let t = get(/databases/$(database)/documents/clubs/adk/tournaments/$(tid)).data;
+      return isGuest() && g.tid == tid && g.pin == t.pin;
     }
 
-    // Et nettbrett blir medlem ved å oppgi riktig PIN én gang.
+    // Admin-PIN. Kan aldri leses eller endres fra appen.
+    match /clubs/adk/config/{docId} {
+      allow read, write: if false;
+    }
+
+    // Hovednettbrett blir medlem med admin-PIN.
     match /clubs/adk/members/{uid} {
-      allow create: if request.auth != null
-        && request.auth.uid == uid
-        && request.resource.data.pin == '6884';
-      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.pin == get(/databases/$(database)/documents/clubs/adk/config/admin).data.pin;
+      allow read: if signedIn() && request.auth.uid == uid;
     }
 
-    // Resultater som klubbens nettside viser – alle kan lese, bare medlemmer kan skrive.
+    // Brett-nettbrett blir med i én turnering med turneringens PIN.
+    match /clubs/adk/guests/{uid} {
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.pin == get(/databases/$(database)/documents/clubs/adk/tournaments/$(request.resource.data.tid)).data.pin;
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Nettsiden og nedtrekkslisten for turneringer: alle kan lese.
     match /clubs/adk/public/{docId} {
       allow read: if true;
+      allow write: if isMember();
     }
 
-    // Spillere, turneringer, kamper og innstillinger – kun for medlemmer.
-    match /clubs/adk/{collection}/{docId} {
-      allow read, write: if collection != 'members' && isMember();
+    match /clubs/adk/players/{id} {
+      allow read: if isMember() || isGuest();
+      allow write: if isMember();
+    }
+
+    match /clubs/adk/tournaments/{tid} {
+      allow read: if isMember() || isGuestOf(tid);
+      allow create, delete: if isMember();
+      // Brett-nettbrett kan oppdatere turneringen (f.eks. trekke Monrad), men ikke endre PIN-en.
+      allow update: if isMember() || (isGuestOf(tid) && request.resource.data.pin == resource.data.pin);
+    }
+
+    match /clubs/adk/matches/{mid} {
+      allow read: if isMember() || isGuest();
+      allow create: if isMember() || isGuestOf(request.resource.data.tid);
+      allow update: if isMember() || (isGuestOf(resource.data.tid) && request.resource.data.tid == resource.data.tid);
+      allow delete: if isMember();
+    }
+
+    match /clubs/adk/meta/{docId} {
+      allow read, write: if isMember();
     }
   }
 }

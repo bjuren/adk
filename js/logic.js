@@ -2,6 +2,9 @@
 
 export const BYE = 'BYE';
 
+/** Firesifret PIN for en turnering (1000–9999). */
+export const genPin = () => String(1000 + Math.floor(Math.random() * 9000));
+
 export const uid = () =>
   Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 

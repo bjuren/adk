@@ -18,6 +18,7 @@ const CLUB = 'adk';
 const COLLECTIONS = ['players', 'tournaments', 'matches', 'meta'];
 const K_ENABLED = 'adk-sync-enabled';
 const K_JOINED = 'adk-sync-joined';
+const K_GUEST = 'adk-sync-guest'; // turnerings-id når nettbrettet er med via turnerings-PIN
 const K_SYNCED = 'adk-sync-keys';
 const K_BOARD = 'adk-board';
 
@@ -39,6 +40,9 @@ export function getDeviceId() {
   if (!id) localStorage.setItem('adk-device', (id = L.uid()));
   return id;
 }
+/** member = hovednettbrett (admin-PIN), guest = brett-nettbrett i én turnering (turnerings-PIN). */
+export const role = () => (localStorage.getItem(K_JOINED) ? 'member' : localStorage.getItem(K_GUEST) ? 'guest' : 'none');
+export const guestTid = () => localStorage.getItem(K_GUEST) || null;
 export const syncEnabled = () => localStorage.getItem(K_ENABLED) === '1';
 export const isLive = () => ready;
 
@@ -100,11 +104,23 @@ export function syncBadge() {
 }
 
 /* ---------- Sende endringer ---------- */
+/** Et brett-nettbrett skriver bare kampene i sin turnering (og turneringen selv, f.eks. Monrad). */
+function canWrite(key, value) {
+  if (role() !== 'guest') return true;
+  if (!value) return false; // brett-nettbrett sletter ingenting
+  const [col, id] = key.split('/');
+  const tid = guestTid();
+  if (col === 'matches') return value.tid === tid;
+  if (col === 'tournaments') return id === tid;
+  return false;
+}
+
 function push() {
   if (!ready || paused) return;
   const cur = collect();
   const ops = [];
   for (const [k, v] of cur) {
+    if (!canWrite(k, v)) continue;
     const s = stable(v);
     const prev = last.get(k);
     if (prev === s) continue;
@@ -120,7 +136,7 @@ function push() {
     last.set(k, s);
   }
   for (const k of [...last.keys()]) {
-    if (!cur.has(k)) {
+    if (!cur.has(k) && canWrite(k, null)) {
       ops.push({ k, type: 'delete' });
       last.delete(k);
     }
@@ -173,13 +189,33 @@ export function buildSummary() {
 function schedulePublish() {
   if (!ready) return;
   clearTimeout(pubTimer);
-  pubTimer = setTimeout(publish, 3000);
+  pubTimer = setTimeout(publish, 1500);
+}
+
+let lastActive = null;
+/** Liste over aktive turneringer (uten persondata) til nedtrekkslisten på brett-nettbrettene. */
+async function publishActive() {
+  const list = db.tournaments
+    .filter((t) => !L.finalStandings(t))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+    .map((t) => ({ id: t.id, name: t.name, date: t.date }));
+  const s = stable(list);
+  if (s === lastActive) return;
+  lastActive = s;
+  await F.setDoc(F.doc(fs, 'clubs', CLUB, 'public', 'active'), { json: JSON.stringify(list), updated: F.serverTimestamp() });
+}
+
+export async function fetchActiveTournaments() {
+  await init();
+  const snap = await F.getDoc(F.doc(fs, 'clubs', CLUB, 'public', 'active'));
+  return snap.exists() ? JSON.parse(snap.data().json || '[]') : [];
 }
 
 async function publish() {
-  if (!ready) return;
+  if (!ready || role() !== 'member') return;
   const pubRef = F.doc(fs, 'clubs', CLUB, 'public', 'summary');
   try {
+    await publishActive();
     if (!db.settings.publishResults) {
       if (lastSummary !== 'OFF') {
         lastSummary = 'OFF';
@@ -280,6 +316,7 @@ function onInitialLoad() {
   const cur = collect();
   for (const k of synced) if (cur.has(k) && !last.has(k)) removeLocal(k);
   ready = true;
+  if (role() === 'member') for (const t of db.tournaments) if (!t.pin) t.pin = L.genPin();
   saveLocal();
   push(); // laster opp det som bare finnes lokalt (f.eks. første gang)
   schedulePublish();
@@ -287,17 +324,33 @@ function onInitialLoad() {
   scheduleRender();
 }
 
+function sources() {
+  const col = (c) => F.collection(fs, 'clubs', CLUB, c);
+  if (role() !== 'guest') return COLLECTIONS.map((c) => ({ col: c, ref: col(c) }));
+  const tid = guestTid();
+  return [
+    { col: 'players', ref: col('players') },
+    { col: 'tournaments', ref: F.doc(fs, 'clubs', CLUB, 'tournaments', tid), single: true },
+    { col: 'matches', ref: F.query(col('matches'), F.where('tid', '==', tid)) },
+  ];
+}
+
 function listen() {
   unsubs.forEach((u) => u());
+  ready = false;
+  last.clear();
+  const src = sources();
   const loaded = new Set();
-  unsubs = COLLECTIONS.map((col) =>
+  unsubs = src.map(({ col, ref: r, single }) =>
     F.onSnapshot(
-      F.collection(fs, 'clubs', CLUB, col),
+      r,
       { includeMetadataChanges: true },
       (snap) => {
         let changed = false;
-        for (const ch of snap.docChanges()) {
-          if (ch.doc.metadata.hasPendingWrites) continue; // egne endringer
+        const changes = single
+          ? snap.metadata.hasPendingWrites ? [] : [{ type: snap.exists() ? 'modified' : 'removed', doc: snap }]
+          : snap.docChanges().filter((ch) => !ch.doc.metadata.hasPendingWrites); // egne endringer hoppes over
+        for (const ch of changes) {
           const key = `${col}/${ch.doc.id}`;
           if (ch.type === 'removed') {
             if (last.has(key) || !ready) removeLocal(key);
@@ -308,7 +361,7 @@ function listen() {
         }
         if (!loaded.has(col) && !snap.metadata.fromCache) {
           loaded.add(col);
-          if (loaded.size === COLLECTIONS.length) onInitialLoad();
+          if (loaded.size === src.length) onInitialLoad();
         }
         if (ready) setStatus(snap.metadata.fromCache && !navigator.onLine ? 'offline' : 'online');
         if (changed && ready) {
@@ -319,18 +372,27 @@ function listen() {
       },
       (err) => {
         console.error(err);
-        setStatus('error', err.message);
         if (err.code === 'permission-denied') {
-          localStorage.removeItem(K_JOINED);
-          setStatus('needPin');
+          unsubs.forEach((u) => u());
+          unsubs = [];
+          ready = false;
+          if (role() === 'guest') {
+            localStorage.removeItem(K_GUEST);
+            setStatus('needPin', 'PIN-en for turneringen er endret, eller turneringen er slettet. Koble til på nytt.');
+          } else {
+            localStorage.removeItem(K_JOINED);
+            setStatus('needPin', 'Ingen tilgang. Skriv inn admin-PIN på nytt.');
+          }
           ui.render();
+        } else {
+          setStatus('error', err.message);
         }
       },
     ),
   );
   // Uten nett ved oppstart: bruk lokale data og hurtigbufferen til nettet kommer tilbake.
   setTimeout(() => {
-    if (!ready && localStorage.getItem(K_JOINED) && !navigator.onLine) {
+    if (!ready && role() !== 'none' && !navigator.onLine) {
       ready = true;
       setStatus('offline');
     }
@@ -356,25 +418,31 @@ async function init() {
   sync.uid = (user || (await F.signInAnonymously(auth)).user).uid;
 }
 
+const guestRef = () => F.doc(fs, 'clubs', CLUB, 'guests', sync.uid);
+
 export async function startSync() {
   if (!syncEnabled()) return;
   setStatus('connecting');
   try {
     await init();
     if (localStorage.getItem(K_JOINED) === sync.uid) return listen();
-    const mem = await F.getDoc(memberRef());
-    if (mem.exists()) {
-      localStorage.setItem(K_JOINED, sync.uid);
-      return listen();
+    localStorage.removeItem(K_JOINED);
+    const gt = guestTid();
+    if (gt) {
+      if (!navigator.onLine) return listen();
+      const g = await F.getDoc(guestRef());
+      if (g.exists() && g.data().tid === gt) return listen();
+      localStorage.removeItem(K_GUEST);
     }
     setStatus('needPin');
   } catch (e) {
     console.error(e);
-    setStatus('error', e.message);
+    setStatus(e.code === 'permission-denied' ? 'needPin' : 'error', e.message);
   }
   ui.render();
 }
 
+/** Hovednettbrett: admin-PIN (ligger bare i Firebase, i clubs/adk/config/admin). */
 export async function connect(pin) {
   localStorage.setItem(K_ENABLED, '1');
   setStatus('connecting');
@@ -382,12 +450,30 @@ export async function connect(pin) {
     await init();
     await F.setDoc(memberRef(), { pin: String(pin).trim(), joinedAt: F.serverTimestamp(), device: navigator.userAgent.slice(0, 150) });
     localStorage.setItem(K_JOINED, sync.uid);
+    localStorage.removeItem(K_GUEST);
     listen();
     return { ok: true };
   } catch (e) {
     console.error(e);
     setStatus('needPin', e.message);
-    return { ok: false, error: e.code === 'permission-denied' ? 'Feil PIN' : e.message };
+    return { ok: false, error: e.code === 'permission-denied' ? 'Feil admin-PIN' : e.message };
+  }
+}
+
+/** Brett-nettbrett: bli med i én turnering med turneringens PIN. */
+export async function joinTournament(tid, pin) {
+  localStorage.setItem(K_ENABLED, '1');
+  setStatus('connecting');
+  try {
+    await init();
+    await F.setDoc(guestRef(), { tid, pin: String(pin).trim(), board: getBoard(), joinedAt: F.serverTimestamp() });
+    localStorage.setItem(K_GUEST, tid);
+    listen();
+    return { ok: true };
+  } catch (e) {
+    console.error(e);
+    setStatus('needPin', '');
+    return { ok: false, error: e.code === 'permission-denied' ? 'Feil PIN for denne turneringen' : e.message };
   }
 }
 
@@ -398,6 +484,7 @@ export function disconnect() {
   last.clear();
   localStorage.removeItem(K_ENABLED);
   localStorage.removeItem(K_SYNCED);
+  localStorage.removeItem(K_GUEST);
   setStatus('off');
 }
 

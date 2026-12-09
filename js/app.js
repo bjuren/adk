@@ -68,7 +68,7 @@ function viewHome() {
   <section class="page">
     <div class="page-head">
       <h1>Turneringer</h1>
-      <button class="btn primary" data-action="new-t">+ Ny turnering</button>
+      ${S.role() !== 'guest' ? '<button class="btn primary" data-action="new-t">+ Ny turnering</button>' : ''}
     </div>
     ${S.getBoard() ? `<a class="card highlight row between board-banner" href="#/board"><span>Dette nettbrettet er <b>Brett ${S.getBoard()}</b></span><span class="btn primary">Gå til brettet →</span></a>` : ''}
     ${!db.players.length ? `<div class="card empty"><p>Start med å legge inn klubbens spillere.</p><a class="btn primary" href="#/players">Legg til spillere</a></div>` : ''}
@@ -316,6 +316,7 @@ actions['create-t'] = () => {
     name: d.name.trim() || 'Internturnering',
     date: d.date || today(),
     startScore: d.startScore,
+    pin: L.genPin(),
     boards: d.boards || 1,
     playerIds: [...d.playerIds],
     config: {
@@ -371,7 +372,18 @@ function viewTournament(t, tab) {
         <p class="eyebrow"><span class="badge ${cls}">${label}</span> ${fmtDate(t.date)} · ${t.startScore} · ${t.playerIds.length} spillere</p>
         <h1>${esc(t.name)}</h1>
       </div>
-      <button class="btn ghost sm" data-action="del-t" data-id="${t.id}">Slett</button>
+      <div class="row gap head-actions">
+        ${t.pin ? `
+        <details class="pinbox" ${t.matches.some((m) => m.status !== 'pending' && m.status !== 'bye') ? '' : 'open'}>
+          <summary>PIN <b>${esc(t.pin)}</b></summary>
+          <div class="pinbody">
+            <div class="pin">${esc(t.pin)}</div>
+            <p>Brett-nettbrettene velger <b>${esc(t.name)}</b> under Innstillinger → Flere nettbrett og skriver inn denne PIN-en.</p>
+            ${S.role() !== 'guest' ? `<button class="btn sm ghost" data-action="new-pin" data-id="${t.id}">Lag ny PIN</button>` : ''}
+          </div>
+        </details>` : ''}
+        ${S.role() !== 'guest' ? `<button class="btn ghost sm" data-action="del-t" data-id="${t.id}">Slett</button>` : ''}
+      </div>
     </div>
     <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/t/${t.id}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>
     ${body}
@@ -403,6 +415,14 @@ function matchRow(t, m) {
     ${ready ? `<button class="btn sm ${m.status === 'live' ? 'primary' : done ? 'ghost' : ''}">${btn}</button>` : '<span></span>'}
   </div>`;
 }
+
+actions['new-pin'] = (el) => {
+  const t = getT(el.dataset.id);
+  if (!confirm('Lage ny PIN? Brett-nettbrett som er koblet til, må skrive inn den nye PIN-en.')) return;
+  t.pin = L.genPin();
+  save();
+  render();
+};
 
 actions['open-m'] = (el) => go(`#/m/${el.dataset.t}/${el.dataset.m}`);
 
@@ -958,28 +978,64 @@ actions['boards'] = (el) => {
   render();
 };
 
+let activeList = null;
+let activeLoading = false;
+function loadActive() {
+  if (activeLoading) return;
+  activeLoading = true;
+  S.fetchActiveTournaments()
+    .then((l) => (activeList = l))
+    .catch(() => (activeList = []))
+    .finally(() => {
+      activeLoading = false;
+      render();
+    });
+}
+
 function syncSection() {
   const st = S.sync.status;
+  const r = S.role();
   const b = S.getBoard();
-  const statusText = {
-    off: 'Av – data lagres bare på dette nettbrettet.',
-    connecting: 'Kobler til…',
-    needPin: 'Skriv inn klubbens PIN for å koble til.',
-    online: 'Tilkoblet ✓ – endringer deles med de andre nettbrettene med en gang.',
-    offline: 'Uten nett – endringer sendes når nettet er tilbake.',
-    error: 'Feil: ' + esc(S.sync.error),
-  }[st];
-  const connected = ['online', 'offline', 'connecting'].includes(st) && S.syncEnabled();
+  const connected = S.syncEnabled() && r !== 'none' && ['online', 'offline', 'connecting'].includes(st);
+  const live = { online: 'Tilkoblet ✓', offline: 'Uten nett – endringer sendes når nettet er tilbake.', connecting: 'Kobler til…' }[st] || '';
+  let body;
+  if (connected && r === 'member') {
+    body = `<p><b>Hovednettbrett.</b> ${live} Her lager du turneringer, og PIN-en for hver turnering står øverst i turneringen.</p>
+      <button class="btn ghost sm" data-action="disconnect">Koble fra dette nettbrettet</button>`;
+  } else if (connected && r === 'guest') {
+    const t = getT(S.guestTid());
+    body = `<p><b>Brett-nettbrett</b> i <b>${t ? esc(t.name) : 'turneringen'}</b>. ${live}</p>
+      <div class="row gap wrap"><button class="btn sm" data-action="switch-t">Bytt turnering</button>
+      <button class="btn ghost sm" data-action="disconnect">Koble fra</button></div>`;
+  } else {
+    if (activeList === null) loadActive();
+    const opts = activeList === null
+      ? '<option value="">Henter turneringer…</option>'
+      : activeList.length
+        ? activeList.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${fmtDate(t.date)}</option>`).join('')
+        : '<option value="">Ingen aktive turneringer</option>';
+    body = `
+      ${S.sync.error ? `<p class="warnbox">${esc(S.sync.error)}</p>` : ''}
+      <h3>Bli med i en turnering</h3>
+      <form class="join-grid" data-form="join-t">
+        <label>Turnering<select name="tid" required ${activeList?.length ? '' : 'disabled'}>${opts}</select></label>
+        <label>Turnerings-PIN<input name="pin" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="4 siffer" autocomplete="off" required></label>
+        <button class="btn primary" ${activeList?.length ? '' : 'disabled'}>Bli med</button>
+      </form>
+      <p class="muted small">PIN-en vises på hovednettbrettet, øverst i turneringen. <a href="#/settings" data-action="reload-active">Oppdater listen</a></p>
+      <details class="admin-join">
+        <summary>Hovednettbrett? Logg inn med admin-PIN</summary>
+        <form class="row gap" data-form="connect">
+          <input name="pin" type="password" inputmode="numeric" placeholder="Admin-PIN" autocomplete="off" required>
+          <button class="btn">Koble til som hovednettbrett</button>
+        </form>
+        <p class="muted small">Admin-PIN trengs bare på nettbrettet som lager turneringene, og bare første gang.</p>
+      </details>`;
+  }
   return `
   <div class="card">
     <h2>Flere nettbrett</h2>
-    <p>${statusText}</p>
-    ${connected ? `<button class="btn ghost sm" data-action="disconnect">Koble fra dette nettbrettet</button>` : `
-    <form class="row gap" data-form="connect">
-      <input name="pin" type="password" inputmode="numeric" placeholder="Klubb-PIN" autocomplete="off" required>
-      <button class="btn primary">Koble til</button>
-    </form>
-    <p class="muted small">Første nettbrett som kobler til laster opp spillerne og turneringene sine. De neste henter dem.</p>`}
+    ${body}
     <label class="board-select">Dette nettbrettet er
       <select id="board-select">
         <option value="0" ${!b ? 'selected' : ''}>Hovednettbrett (ikke et fast brett)</option>
@@ -989,9 +1045,21 @@ function syncSection() {
   </div>`;
 }
 
+actions['reload-active'] = () => {
+  activeList = null;
+  render();
+};
+
+actions['switch-t'] = () => {
+  S.disconnect();
+  activeList = null;
+  render();
+};
+
 actions['disconnect'] = () => {
   if (!confirm('Koble fra? Data på dette nettbrettet blir liggende, men oppdateres ikke lenger fra de andre.')) return;
   S.disconnect();
+  activeList = null;
   render();
 };
 
@@ -1019,6 +1087,14 @@ document.addEventListener('submit', (e) => {
       render();
       $('[data-form="add-player"] input')?.focus();
     }
+  } else if (form.dataset.form === 'join-t') {
+    const btn = form.querySelector('button');
+    btn.disabled = true;
+    S.joinTournament(data.tid, data.pin).then((r) => {
+      toast(r.ok ? 'Du er med i turneringen ✓' : r.error, r.ok ? 'good' : 'bad');
+      if (r.ok) go(S.getBoard() ? '#/board' : `#/t/${data.tid}`);
+      else render();
+    });
   } else if (form.dataset.form === 'connect') {
     const btn = form.querySelector('button');
     btn.disabled = true;

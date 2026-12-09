@@ -258,3 +258,20 @@ label.board-select { margin-top: 1rem; }
 label.checkline { flex-direction: row; align-items: flex-start; gap: .7rem; margin: .8rem 0; color: var(--text); }
 label.checkline input { width: 22px; height: 22px; min-height: 0; margin-top: .15rem; accent-color: var(--green); }
 label.checkline small { display: block; color: var(--muted); font-weight: 400; margin-top: .2rem; }
+
+/* Turnerings-PIN */
+.head-actions { align-items: flex-start; }
+.pinbox { position: relative; }
+.pinbox summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .5rem; min-height: 36px; padding: 0 .9rem; border-radius: 11px; border: 1px solid var(--green-d); background: #12361f; color: #6fe09c; font-weight: 600; font-size: .9rem; }
+.pinbox summary::-webkit-details-marker { display: none; }
+.pinbox summary::after { content: '▾'; font-size: .8rem; }
+.pinbox[open] summary::after { content: '▴'; }
+.pinbox summary b { font-family: var(--mono); letter-spacing: .12em; color: var(--text); }
+.pinbody { position: absolute; right: 0; top: calc(100% + .5rem); z-index: 20; width: min(340px, 80vw); background: var(--surface); border: 1px solid var(--green-d); border-radius: 14px; padding: 1rem 1.1rem; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+.pinbody .pin { font-family: var(--mono); font-size: 3rem; font-weight: 800; letter-spacing: .3em; text-align: center; color: var(--gold); margin: .2rem 0 .4rem; }
+.pinbody p { color: var(--muted); font-size: .9rem; margin: 0 0 .8rem; }
+.join-grid { display: grid; grid-template-columns: 2fr 1fr auto; gap: .8rem; align-items: end; }
+@media (max-width: 640px) { .join-grid { grid-template-columns: 1fr; } }
+.admin-join { margin-top: 1.2rem; }
+.admin-join form { margin-top: .4rem; }
+.admin-join input { flex: 1; }

@@ -13,7 +13,7 @@ Ingen server og ingen innlogging: appen er statiske filer, og all data lagres p�
 - **Scoring**: talltastatur og hurtigknapper (26, 41, 45, 60, 81, 85, 100, 140, 180), «Utgang», «Bust» og «Angre». Viser restscore, utgangsforslag, legs og snitt. Spør hvor mange piler som ble brukt på utgangen. Sjekker for bust og ugyldige scorer. Skjermen holdes våken, og Bluetooth-tastatur fungerer.
 - **Statistikk per spiller**: 3-pils snitt, første 9-snitt, 100+, 140+, 180, beste leg (færrest piler), høyeste utgang, legs og kamper.
 - **Eksport**: til Google Sheets (egne faner per turnering, en totalfane og en oversiktsfane), som CSV, eller kopiert for å lime inn.
-- **Flere nettbrett**: synkronisering via Firebase. Hvert nettbrett settes opp som et brett og henter selv neste ledige kamp. To brett kan ikke starte samme kamp, og hovednettbrettet viser alle brett med live stilling.
+- **Flere nettbrett**: synkronisering via Firebase. Hver turnering får sin egen PIN, og brett-nettbrettene velger turneringen fra en nedtrekksliste. Hvert brett henter selv neste ledige kamp. To brett kan ikke starte samme kamp, og hovednettbrettet viser alle brett med live stilling.
 - **Sikkerhetskopi**: last ned og gjenopprett all data som JSON.
 - Kan installeres på startskjermen og virker uten nett når den er lastet.
 
@@ -50,26 +50,47 @@ Du kan sende flere ganger underveis. Fanene blir overskrevet med siste stand.
 
 ## Flere nettbrett (Firebase)
 
-Appen er koblet til Firebase-prosjektet `adk-dart`. Dette gjøres én gang i [Firebase-konsollen](https://console.firebase.google.com/project/adk-dart):
+Det finnes to typer nettbrett:
 
-1. **Authentication → Sign-in method**: slå på **Anonymous**.
-2. **Authentication → Settings → Authorized domains**: legg til `bjuren.github.io`.
-3. **Firestore Database**: opprett databasen i **produksjonsmodus**, med lokasjon i Europa (f.eks. `europe-north1`).
-4. **Firestore Database → Rules**: lim inn innholdet fra [`firebase/firestore.rules`](firebase/firestore.rules). Bytt `1234` med klubbens PIN, og trykk **Publish**.
+- **Hovednettbrett:** lager turneringer og administrerer spillere. Det logger inn én gang med en **admin-PIN**.
+- **Brett-nettbrett:** står ved skivene. De velger turneringen fra en nedtrekksliste og skriver inn **turnerings-PIN-en**. Appen lager den PIN-en når turneringen opprettes.
 
-Deretter gjør du dette på hvert nettbrett:
+### Oppsett i Firebase (én gang)
 
-1. Åpne appen og gå til **Innstillinger → Flere nettbrett**.
-2. Skriv inn klubb-PIN og trykk **Koble til**. Det første nettbrettet laster opp spillerne og turneringene sine.
-3. Velg **Dette nettbrettet er**: «Hovednettbrett» eller «Brett 1», «Brett 2» osv.
+I [Firebase-konsollen](https://console.firebase.google.com/project/adk-dart):
 
-Slik fungerer det under en turnering:
+1. **Authentication → Sign-in method:** slå på **Anonymous**.
+2. **Authentication → Settings → Authorized domains:** legg til `bjuren.github.io`.
+3. **Firestore Database:** opprett databasen i produksjonsmodus, i Europa (f.eks. `europe-north1`).
+4. **Firestore Database → Rules:** lim inn [`firebase/firestore.rules`](firebase/firestore.rules) uendret, og trykk **Publish**. Filen inneholder ingen PIN.
+5. **Admin-PIN:** gå til **Firestore Database → Data**, åpne `clubs` → `adk` og trykk **Start collection**.
+   - Collection ID: `config`
+   - Document ID: `admin`
+   - Felt: `pin`, type **string**, verdi = admin-PIN-en du velger.
+
+   Ingen kan lese dette dokumentet fra appen. For å bytte admin-PIN endrer du feltet her. Nettbrett som allerede er logget inn, beholder tilgangen.
+
+### På nettbrettene
+
+**Hovednettbrett:** gå til **Innstillinger → Flere nettbrett → Hovednettbrett? Logg inn med admin-PIN**. Det første hovednettbrettet laster opp spillerne og turneringene sine.
+
+**Hver turnering får sin egen PIN.** På hovednettbrettet står den øverst til høyre i turneringen. Trykk på den for å vise den stort. Der kan du også **lage ny PIN**. Da mister brett-nettbrettene tilgangen og må skrive inn den nye.
+
+**Brett-nettbrett:**
+
+1. Gå til **Innstillinger → Flere nettbrett**.
+2. Velg turneringen i nedtrekkslisten, skriv inn turnerings-PIN-en og trykk **Bli med**.
+3. Velg **Dette nettbrettet er: Brett 1, Brett 2** og så videre.
+
+Brett-nettbrett kan bare score kamper og trekke Monrad i turneringen de er med i. Endringer de gjør i spillere eller andre turneringer, sendes ikke videre.
+
+### Under turneringen
 
 - **Brett-nettbrett** åpner til brettvisningen. Der trykker du **Spill denne kampen**, og appen velger neste kamp der ingen av spillerne står i en annen kamp.
-- **Hovednettbrettet** har fanen **Brett** i turneringen, med live restscore for hvert brett. Der kan du også sette opp neste kamp på et brett selv.
-- En kamp kan bare startes på ett nettbrett. Åpner du en kamp som spilles et annet sted, vises den bare. Bruk **Ta over scoringen** hvis et nettbrett går tomt for strøm.
+- **Hovednettbrettet** har fanen **Brett** i turneringen, med live restscore for hvert brett.
+- En kamp kan bare startes på ett nettbrett. Bruk **Ta over scoringen** hvis et nettbrett går tomt for strøm.
 - Mister et nettbrett nettet, fortsetter det å score, og endringene sendes når nettet er tilbake. Monrad må trekkes på et nettbrett som er på nett.
-- Firebase-konfigurasjonen i `js/sync.js` er ikke hemmelig. Tilgangen styres av PIN-en i reglene.
+- Firebase-konfigurasjonen i `js/sync.js` er ikke hemmelig. Tilgangen styres av reglene og PIN-ene.
 
 ## Resultater på klubbens nettside
 
