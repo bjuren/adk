@@ -387,3 +387,18 @@ h2.mt { margin-top: 2rem; }
 }
 body.fullscreen #toast { bottom: auto; top: 4.5rem; transform: translate(-50%, -150%); }
 body.fullscreen #toast.show { transform: translate(-50%, 0); }
+
+/* Highscore */
+.hs-filters { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .8rem; margin-bottom: 1.2rem; }
+.chip.on { background: var(--green); border-color: var(--green); color: #06110a; font-weight: 700; }
+.hs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.hs-card h2 { margin-bottom: .1rem; }
+.hs-list { list-style: none; margin: .6rem 0 0; padding: 0; }
+.hs-list li { display: grid; grid-template-columns: 2rem 1fr auto auto; gap: .6rem; align-items: baseline; padding: .45rem .2rem; border-bottom: 1px solid var(--line); }
+.hs-list li:last-child { border-bottom: 0; }
+.hs-list .pl { text-align: center; color: var(--muted); font-weight: 700; }
+.hs-list .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-list b { font-variant-numeric: tabular-nums; }
+.hs-list .dt { color: var(--muted); font-size: .8rem; min-width: 5.5rem; text-align: right; }
+.hs-list li.top .nm { font-weight: 700; }
+.hs-list li.top:first-child b { color: var(--gold); }

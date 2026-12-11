@@ -17,6 +17,7 @@ Ingen server og ingen innlogging: appen er statiske filer, og all data lagres p�
 - **Spill utenom turnering** (menyen **Spill**):
   - **Lokal kamp:** X01 (301/501/701, best of 1–13), Cricket (2–4 spillere) og Killer (2–8 spillere). Spill mot hverandre, mot gjester eller mot bot på nivå 1–10, som tilsvarer et 3-pils snitt på ca. 24–94.
   - **Trening:** 121 checkout, Around the clock, Bob's 27, Doubles training, Halve it, Random checkout, Score training og Singles training.
+  - **Highscore:** topp 10 i hver kategori, som snitt i X01, MPR i Cricket, seire i Killer og hvert treningsspill. Du kan filtrere på alle tider, i år eller denne måneden, og velge mellom beste resultat per spiller eller alle resultater. Bots er ikke med.
   - Resultatene lagres i en historikk med rekord for hvert treningsspill. Lokale kamper og trening lagres bare på nettbrettet og teller ikke i turneringsstatistikken.
 - **Sikkerhetskopi**: last ned og gjenopprett all data som JSON.
 - Kan installeres på startskjermen og virker uten nett når den er lastet.

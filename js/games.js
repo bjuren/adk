@@ -476,8 +476,30 @@ function finishIfDone(g, s) {
     playerId: isPractice ? g.players[0].id || null : null,
     who: isPractice ? who(g.players[0]) : r.winner,
     score: r.score ?? null, lowerBetter: !!r.lowerBetter, label: r.label, details: r.details || '',
+    variant: variantOf(g),
+    scores: matchScores(g, s),
   });
-  P.history = P.history.slice(0, 300);
+  P.history = P.history.slice(0, 2000);
+}
+
+/** Innstillinger som gjør resultater sammenlignbare (egen tavle per variant). */
+function variantOf(g) {
+  const c = g.cfg || {};
+  switch (g.kind) {
+    case 'p-121': return `${c.rounds} runder`;
+    case 'p-atc': return { any: 'Alle felt', double: 'Bare dobler', treble: 'Bare tripler' }[c.mode] || '';
+    case 'p-doubles': return `${c.set === 'fav' ? 'Favorittdobler' : 'Alle dobler'} · ${c.per} piler`;
+    case 'p-random': return `${c.rangeLabel} · ${c.targets?.length} utganger · ${c.per} piler`;
+    case 'p-score': return `${c.visits} runder`;
+    default: return '';
+  }
+}
+
+/** Per spiller i Cricket/Killer, til highscore-tavla. */
+function matchScores(g, s) {
+  if (g.kind === 'cricket') return g.players.map((p, i) => ({ name: who(p), bot: !!p.bot, mpr: s.darts[i] ? (s.totalMarks[i] / s.darts[i]) * 3 : 0 }));
+  if (g.kind === 'killer') return g.players.map((p, i) => ({ name: who(p), bot: !!p.bot, won: i === s.winner }));
+  return null;
 }
 
 let botTimer = null;
@@ -528,7 +550,7 @@ export function viewPlayMenu() {
   const hist = P.history.slice(0, 12);
   return `
   <section class="page">
-    <div class="page-head"><h1>Spill</h1></div>
+    <div class="page-head"><h1>Spill</h1><a class="btn primary" href="#/play/highscore">🏆 Highscore</a></div>
     ${g ? `<a class="card highlight row between" href="${g.kind === 'x01' ? `#/m/local/${g.t.matches[0].id}` : '#/play/run'}">
       <span>Pågående: <b>${GAMES[g.kind].name}</b> · ${esc(g.players.map(who).join(' mot '))}</span><span class="btn primary">Fortsett →</span></a>` : ''}
     <h2>Lokal kamp</h2>
@@ -851,6 +873,14 @@ export function localX01Done(t, m) {
   play().history.unshift({
     id: L.uid(), kind: 'x01', date: today(), ts: Date.now(), players: g.players.map(who),
     who: name(m.winner), score: null, label: `${name(m.winner)} vant ${Math.max(...lw)}–${Math.min(...lw)} (${t.startScore})`,
+    variant: '',
+    scores: (() => {
+      const st = L.statsFor([m]);
+      return g.players.map((p, i) => {
+        const s = st.get(L.playerAt(m, i));
+        return { name: who(p), bot: !!p.bot, avg: s ? L.avg3(s.points, s.darts) : 0, darts: s ? s.darts : 0 };
+      });
+    })(),
     details: (() => {
       const st = L.statsFor([m]);
       return g.players.map((p, i) => {
@@ -866,3 +896,111 @@ export function rematchX01() {
   if (!g || g.kind !== 'x01') return;
   startGame('x01', [g.players[1], g.players[0]], { start: g.cfg.start, bestOf: g.cfg.bestOf });
 }
+
+/* ================================================================== */
+/* Highscore-tavle                                                     */
+/* ================================================================== */
+
+const hsState = { period: 'all', perPlayer: true };
+const numComma = (n, d = 1) => n.toFixed(d).replace('.', ',');
+
+const SCORE_FMT = {
+  'x01': (v) => `${numComma(v, 2)} snitt`,
+  'cricket': (v) => `${numComma(v, 2)} MPR`,
+  'killer': (v) => `${v} seier${v === 1 ? '' : 'e'}`,
+  'p-121': (v) => `${v}`,
+  'p-atc': (v) => `${v} piler`,
+  'p-bobs': (v) => `${v} poeng`,
+  'p-doubles': (v) => `${numComma(v)} %`,
+  'p-halve': (v) => `${v} poeng`,
+  'p-random': (v) => `${v} ut`,
+  'p-score': (v) => `${numComma(v, 2)} snitt`,
+  'p-singles': (v) => `${v} / 180`,
+};
+
+const CAT_TITLE = {
+  x01: 'X01 – beste snitt i en kamp',
+  cricket: 'Cricket – beste MPR i en kamp',
+  killer: 'Killer – flest seire',
+};
+
+function inPeriod(h) {
+  if (hsState.period === 'all') return true;
+  const d = h.date || '';
+  const now = today();
+  if (hsState.period === 'year') return d.slice(0, 4) === now.slice(0, 4);
+  return d.slice(0, 7) === now.slice(0, 7);
+}
+
+/** Bygger alle tavlene: [{key, kind, title, variant, lowerBetter, rows:[{name, score, date}]}] */
+export function buildBoards(history = play().history, { perPlayer = hsState.perPlayer } = {}) {
+  const cats = new Map();
+  const cat = (key, kind, title, variant, lowerBetter = false) => {
+    if (!cats.has(key)) cats.set(key, { key, kind, title, variant, lowerBetter, rows: [] });
+    return cats.get(key);
+  };
+  const killerWins = new Map();
+  for (const h of history) {
+    if (!inPeriod(h)) continue;
+    const G = GAMES[h.kind];
+    if (!G) continue;
+    if (G.group === 'practice') {
+      if (h.score == null || (!h.lowerBetter && h.score <= 0)) continue;
+      cat(`${h.kind}|${h.variant || ''}`, h.kind, G.name, h.variant || '', h.lowerBetter).rows.push({ name: h.who, score: h.score, date: h.date });
+    } else if (h.kind === 'x01') {
+      for (const sc of h.scores || []) if (!sc.bot && sc.avg > 0 && (sc.darts || 9) >= 9) cat('x01', 'x01', CAT_TITLE.x01, '').rows.push({ name: sc.name, score: sc.avg, date: h.date });
+    } else if (h.kind === 'cricket') {
+      for (const sc of h.scores || []) if (!sc.bot && sc.mpr > 0) cat('cricket', 'cricket', CAT_TITLE.cricket, '').rows.push({ name: sc.name, score: sc.mpr, date: h.date });
+    } else if (h.kind === 'killer') {
+      const w = (h.scores || []).find((sc) => sc.won && !sc.bot);
+      if (w) killerWins.set(w.name, { n: (killerWins.get(w.name)?.n || 0) + 1, date: killerWins.get(w.name)?.date || h.date });
+    }
+  }
+  if (killerWins.size) {
+    const c = cat('killer', 'killer', CAT_TITLE.killer, '');
+    for (const [name, v] of killerWins) c.rows.push({ name, score: v.n, date: v.date });
+  }
+  const order = Object.keys(GAMES);
+  const boards = [...cats.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || b.rows.length - a.rows.length);
+  for (const c of boards) {
+    c.rows.sort((a, b) => (c.lowerBetter ? a.score - b.score : b.score - a.score) || a.date.localeCompare(b.date));
+    if (perPlayer && c.kind !== 'killer') {
+      const seen = new Set();
+      c.rows = c.rows.filter((r) => !seen.has(r.name) && seen.add(r.name));
+    }
+    c.rows = c.rows.slice(0, 10);
+  }
+  return boards;
+}
+
+export function viewHighscore() {
+  const boards = buildBoards();
+  const chip = (key, val, label) => `<button class="chip ${hsState[key] === val ? 'on' : ''}" data-action="hs-set" data-k="${key}" data-v="${val}">${label}</button>`;
+  const medal = ['🥇', '🥈', '🥉'];
+  return `
+  <section class="page wide">
+    <a class="btn ghost" href="#/play">← Spill</a>
+    <div class="page-head"><h1>🏆 Highscore</h1></div>
+    <div class="hs-filters">
+      <div class="row gap wrap">${chip('period', 'all', 'Alle tider')}${chip('period', 'year', 'I år')}${chip('period', 'month', 'Denne måneden')}</div>
+      <div class="row gap wrap">${chip('perPlayer', true, 'Beste per spiller')}${chip('perPlayer', false, 'Alle resultater')}</div>
+    </div>
+    ${boards.length ? `<div class="hs-grid">${boards.map((c) => `
+      <div class="card hs-card">
+        <h2>${esc(c.title)}</h2>
+        <p class="muted small">${c.variant ? esc(c.variant) + ' · ' : ''}${c.lowerBetter ? 'lavest er best' : c.kind === 'killer' ? 'antall seire' : 'høyest er best'}</p>
+        <ol class="hs-list">${c.rows.map((r, i) => `
+          <li class="${i < 3 ? 'top' : ''}"><span class="pl">${medal[i] || i + 1}</span><span class="nm">${esc(r.name)}</span>
+            <b>${SCORE_FMT[c.kind](r.score)}</b><span class="dt">${c.kind === 'killer' ? '' : fmtDate(r.date)}</span></li>`).join('')}
+        </ol>
+      </div>`).join('')}</div>`
+    : '<div class="card empty"><p>Ingen resultater i denne perioden ennå.</p><p class="muted">Spill et treningsspill eller en lokal kamp, så dukker resultatene opp her.</p><a class="btn primary" href="#/play">Til spillene</a></div>'}
+    <p class="muted small">Bots er ikke med. Treningsspill med ulike innstillinger, for eksempel «Bare dobler» i Around the clock, har hver sin tavle. Resultatene er lagret på dette nettbrettet.</p>
+  </section>`;
+}
+
+actions['hs-set'] = (el) => {
+  const k = el.dataset.k;
+  hsState[k] = k === 'perPlayer' ? el.dataset.v === 'true' : el.dataset.v;
+  ui.render();
+};

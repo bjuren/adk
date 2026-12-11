@@ -23,6 +23,7 @@ function render() {
   else if (route === 't' && getT(a)) html = viewTournament(getT(a), b);
   else if (route === 'play') {
     if (a === 'setup') html = Gm.viewSetup(b);
+    else if (a === 'highscore') html = Gm.viewHighscore();
     else if (a === 'run') {
       html = Gm.viewRun();
       full = !!db.play?.active && db.play.active.kind !== 'x01';
