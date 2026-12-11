@@ -6,6 +6,7 @@ const blank = () => ({
   players: [],
   tournaments: [],
   settings: { sheetsUrl: '', secret: '', publishResults: false },
+  play: { active: null, history: [] }, // lokale kamper og trening – synkroniseres ikke
 });
 
 function load() {

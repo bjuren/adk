@@ -15,6 +15,8 @@ export function esc(s) {
 export function pname(id) {
   if (id === BYE) return 'Walkover';
   if (!id) return '…';
+  if (id.startsWith('bot:')) return `Bot nivå ${id.slice(4)}`;
+  if (id.startsWith('guest:')) return id.slice(6) || 'Gjest';
   const p = db.players.find((x) => x.id === id);
   return p ? p.name : 'Ukjent spiller';
 }

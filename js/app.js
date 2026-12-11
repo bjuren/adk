@@ -3,6 +3,7 @@ import * as L from './logic.js';
 import { db, save, getT, getP, replaceDb, resetDb } from './store.js';
 import { actions, ui, $, $$, esc, pname, num, dash, toast, modal, closeModal, go, today, fmtDate } from './ui.js';
 import { viewMatch, scorerKey } from './scorer.js';
+import * as Gm from './games.js';
 import * as X from './export.js';
 import * as S from './sync.js';
 
@@ -20,8 +21,14 @@ function render() {
   let full = false;
   if (route === 'new') html = viewNew();
   else if (route === 't' && getT(a)) html = viewTournament(getT(a), b);
-  else if (route === 'm' && getT(a)) {
-    const t = getT(a);
+  else if (route === 'play') {
+    if (a === 'setup') html = Gm.viewSetup(b);
+    else if (a === 'run') {
+      html = Gm.viewRun();
+      full = !!db.play?.active && db.play.active.kind !== 'x01';
+    } else html = Gm.viewPlayMenu();
+  } else if (route === 'm' && (a === 'local' ? db.play?.active?.t : getT(a))) {
+    const t = a === 'local' ? db.play.active.t : getT(a);
     const m = t.matches.find((x) => x.id === b);
     html = m ? viewMatch(t, m) : viewTournament(t);
     full = !!m && m.status === 'live' && (!m.device || m.device === S.getDeviceId());
@@ -32,7 +39,7 @@ function render() {
   else html = viewHome();
 
   document.body.classList.toggle('fullscreen', full);
-  const active = route === 'players' || route === 'p' ? 'players' : route === 'settings' ? 'settings' : route === 'board' ? 'board' : 'home';
+  const active = route === 'players' || route === 'p' ? 'players' : route === 'settings' ? 'settings' : route === 'board' ? 'board' : route === 'play' ? 'play' : 'home';
   app.innerHTML = (full ? '' : header(active)) + `<main>${html}</main>`;
 }
 ui.render = render;
@@ -46,6 +53,7 @@ function header(active) {
     <nav>
       ${S.getBoard() ? link('#/board', 'board', `Brett ${S.getBoard()}`) : ''}
       ${link('#/', 'home', 'Turneringer')}
+      ${link('#/play', 'play', 'Spill')}
       ${link('#/players', 'players', 'Spillere')}
       ${link('#/settings', 'settings', 'Innstillinger')}
     </nav>
@@ -1129,10 +1137,12 @@ document.addEventListener('input', (e) => {
     return;
   }
   if (el.matches('input[data-bind]')) bindValue(el);
+  if (el.matches('input[data-g-name]')) Gm.onSetupChange(el);
 });
 
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (Gm.onSetupChange(el)) return;
   if (el.matches('select[data-bind]')) {
     bindValue(el);
     draftChanged();
@@ -1167,6 +1177,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') closeModal();
+  if (Gm.gamesKey(e)) return;
   scorerKey(e);
 });
 

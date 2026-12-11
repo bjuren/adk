@@ -14,6 +14,10 @@ Ingen server og ingen innlogging: appen er statiske filer, og all data lagres p�
 - **Statistikk per spiller**: 3-pils snitt, første 9-snitt, 100+, 140+, 180, beste leg (færrest piler), høyeste utgang, legs og kamper.
 - **Eksport**: til Google Sheets (egne faner per turnering, en totalfane og en oversiktsfane), som CSV, eller kopiert for å lime inn.
 - **Flere nettbrett**: synkronisering via Firebase. Hver turnering får sin egen PIN, og brett-nettbrettene velger turneringen fra en nedtrekksliste. Hvert brett henter selv neste ledige kamp. To brett kan ikke starte samme kamp, og hovednettbrettet viser alle brett med live stilling.
+- **Spill utenom turnering** (menyen **Spill**):
+  - **Lokal kamp:** X01 (301/501/701, best of 1–13), Cricket (2–4 spillere) og Killer (2–8 spillere). Spill mot hverandre, mot gjester eller mot bot på nivå 1–10, som tilsvarer et 3-pils snitt på ca. 24–94.
+  - **Trening:** 121 checkout, Around the clock, Bob's 27, Doubles training, Halve it, Random checkout, Score training og Singles training.
+  - Resultatene lagres i en historikk med rekord for hvert treningsspill. Lokale kamper og trening lagres bare på nettbrettet og teller ikke i turneringsstatistikken.
 - **Sikkerhetskopi**: last ned og gjenopprett all data som JSON.
 - Kan installeres på startskjermen og virker uten nett når den er lastet.
 
@@ -127,7 +131,9 @@ python3 -m http.server 8000
 | --- | --- |
 | `js/logic.js` | Turneringslogikk: grupper, Monrad, score og statistikk (ingen DOM) |
 | `js/app.js` | Visninger og navigasjon |
-| `js/scorer.js` | Scoringsskjermen |
+| `js/scorer.js` | Scoringsskjermen (turnering og lokal X01) |
+| `js/games.js` | Lokal kamp (Cricket, Killer) og treningsspill, menyer og historikk |
+| `js/bot.js` | Datamotstander: pilsimulering og strategi, 10 nivåer |
 | `js/export.js` | Google Sheets, CSV og utklippstavle |
 | `js/store.js` | Lagring (localStorage) |
 | `js/sync.js` | Synk mellom nettbrett (Firestore) og brett-reservering |

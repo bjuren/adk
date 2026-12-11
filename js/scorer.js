@@ -3,6 +3,8 @@ import * as L from './logic.js';
 import { db, save, getT } from './store.js';
 import { actions, ui, esc, pname, num, toast, modal, closeModal, go, $ } from './ui.js';
 import { claimMatch, getBoard, getDeviceId } from './sync.js';
+import * as B from './bot.js';
+import { localX01Done, rematchX01 } from './games.js';
 
 let input = '';
 let activeMatchId = null;
@@ -12,12 +14,13 @@ const QUICK = [26, 41, 45, 60, 81, 85, 100, 140, 180];
 
 function ctx() {
   const [, , tid, mid] = location.hash.split('/');
-  const t = getT(tid);
+  const t = tid === 'local' ? db.play?.active?.t : getT(tid);
   const m = t && t.matches.find((x) => x.id === mid);
   return { t, m };
 }
 
 function matchTitle(t, m) {
+  if (t.local) return `Lokal kamp · Best of ${m.bestOf} · ${t.startScore}`;
   const stage = m.stage === 'group'
     ? `Gruppe ${m.group} · Runde ${m.round}`
     : `Monrad runde ${m.round} · ${L.placeLabel(m.places, m.round === t.monrad?.rounds)}`;
@@ -44,6 +47,7 @@ export function viewMatch(t, m) {
   if (m.status === 'pending' || !m.legs.length) return viewStart(t, m);
   if (m.device && m.device !== getDeviceId()) return viewSpectate(t, m);
   keepAwake();
+  if (t.local) setTimeout(maybeBot, 0);
   return viewScorer(t, m);
 }
 
@@ -93,7 +97,7 @@ function viewStart(t, m) {
       <button class="btn big primary" data-action="sc-start" data-p="0">${esc(pname(m.p1))}</button>
       <button class="btn big primary" data-action="sc-start" data-p="1">${esc(pname(m.p2))}</button>
     </div>
-    <details class="card manual">
+    ${t.local ? '' : `<details class="card manual">
       <summary>Registrer resultat manuelt (uten statistikk)</summary>
       <p class="muted">Først til ${need} legs.</p>
       <div class="manual-row">
@@ -101,7 +105,7 @@ function viewStart(t, m) {
         <label>${esc(pname(m.p2))}<input type="number" min="0" max="${need}" id="man-b" inputmode="numeric"></label>
         <button class="btn" data-action="sc-manual">Lagre</button>
       </div>
-    </details>
+    </details>`}
   </section>`;
 }
 
@@ -138,7 +142,7 @@ function viewScorer(t, m) {
     </header>
     <div class="sc-players">${panel(0)}${panel(1)}</div>
     <div class="sc-entry">
-      <div class="sc-display"><span class="who">${esc(pname(L.playerAt(m, p)))}</span><span id="sc-display">${input || '0'}</span></div>
+      <div class="sc-display"><span class="who">${esc(pname(L.playerAt(m, p)))}</span><span id="sc-display">${botToThrow(t, m) ? '<span class="spinner"></span>' : input || '0'}</span></div>
     </div>
     <div class="sc-pad">
       <div class="sc-quick">
@@ -198,7 +202,7 @@ function viewSummary(t, m) {
       }).join('')}</tbody>
     </table>` : ''}
     <div class="row gap">
-      <button class="btn primary" data-action="sc-back">Ferdig</button>
+      ${t.local ? '<button class="btn primary" data-action="sc-rematch">Omkamp</button><button class="btn" data-action="g-close">Til menyen</button>' : '<button class="btn primary" data-action="sc-back">Ferdig</button>'}
       ${editable ? '<button class="btn ghost" data-action="sc-reopen">Åpne kampen igjen (angre siste)</button>' : ''}
     </div>
   </section>`;
@@ -228,9 +232,15 @@ function afterResult(t, m, res) {
   persist();
 }
 
+const botToThrow = (t, m) => {
+  const leg = t?.local && L.currentLeg(m);
+  return !!leg && String(L.playerAt(m, L.toThrow(m, leg))).startsWith('bot:');
+};
+
 function submit(score) {
   const { t, m } = ctx();
   if (!m || m.status !== 'live') return;
+  if (botToThrow(t, m)) return toast('Vent – boten kaster');
   input = '';
   if (!L.isValidScore(score)) {
     toast(`${score} er ikke en gyldig score`, 'bad');
@@ -255,11 +265,17 @@ function submit(score) {
 actions['sc-back'] = () => {
   const { t } = ctx();
   closeModal();
-  go(getBoard() ? '#/board' : t ? `#/t/${t.id}` : '#/');
+  go(t?.local ? '#/play' : getBoard() ? '#/board' : t ? `#/t/${t.id}` : '#/');
 };
+
+actions['sc-rematch'] = () => rematchX01();
 
 actions['sc-start'] = async (el) => {
   const { t, m } = ctx();
+  if (t.local) {
+    L.startMatch(m, Number(el.dataset.p));
+    return persist();
+  }
   for (const b of document.querySelectorAll('[data-action=sc-start]')) b.disabled = true;
   const r = await claimMatch(t, m, m.board || getBoard(), Number(el.dataset.p));
   if (!r.ok) {
@@ -297,14 +313,14 @@ actions['sc-score'] = (el) => submit(Number(el.dataset.v));
 actions['sc-checkout'] = () => {
   const { t, m } = ctx();
   const leg = L.currentLeg(m);
-  if (!leg) return;
+  if (!leg || botToThrow(t, m)) return;
   submit(L.remaining(t.startScore, leg, L.toThrow(m, leg)));
 };
 
 actions['sc-bust'] = () => {
   const { t, m } = ctx();
   const leg = L.currentLeg(m);
-  if (!leg) return;
+  if (!leg || botToThrow(t, m)) return;
   leg.visits.push({ p: L.toThrow(m, leg), score: 0, darts: 3, bust: true });
   input = '';
   toast('BUST!', 'bad');
@@ -322,16 +338,67 @@ actions['sc-cancel'] = () => {
   ui.render();
 };
 
+const lastVisitBy = (m) => {
+  for (let i = m.legs.length - 1; i >= 0; i--) {
+    const v = m.legs[i].visits[m.legs[i].visits.length - 1];
+    if (v) return L.playerAt(m, v.p);
+  }
+  return null;
+};
+
 actions['sc-undo'] = () => {
-  const { m } = ctx();
+  const { t, m } = ctx();
   closeModal();
   input = '';
+  botToken = null;
+  // Mot bot: angre botens runder også, til siste runde som et menneske tastet er fjernet.
+  let guard = 10;
+  while (t.local && guard-- && String(lastVisitBy(m)).startsWith('bot:')) L.undoVisit(m);
   if (L.undoVisit(m)) persist();
 };
 
+/* ---------- Bot i lokal X01 ---------- */
+let botToken = null;
+function maybeBot() {
+  const { t, m } = ctx();
+  if (!t?.local || !m || m.status !== 'live' || $('#modal')) return;
+  const leg = L.currentLeg(m);
+  if (!leg) return;
+  const p = L.toThrow(m, leg);
+  const pid = L.playerAt(m, p);
+  if (!String(pid).startsWith('bot:')) return;
+  const token = `${m.id}:${m.legs.length}:${leg.visits.length}`;
+  if (botToken === token) return;
+  botToken = token;
+  setTimeout(() => {
+    const cur = ctx();
+    const leg2 = cur.m && L.currentLeg(cur.m);
+    if (cur.m !== m || !leg2 || `${m.id}:${m.legs.length}:${leg2.visits.length}` !== token || $('#modal')) {
+      botToken = null;
+      return;
+    }
+    const level = Number(pid.slice(4));
+    const rem = L.remaining(t.startScore, leg2, p);
+    const r = B.botX01Visit(level, rem);
+    const shown = r.darts.map(B.dartLabel).join(' · ');
+    if (r.bust) {
+      leg2.visits.push({ p, score: 0, darts: 3, bust: true });
+      toast(`${pname(pid)}: ${shown} – BUST`, 'bad');
+      return persist();
+    }
+    toast(`${pname(pid)}: ${shown} = ${r.total}`);
+    afterResult(t, m, r.checkout ? L.submitVisit(m, t.startScore, r.total, r.dartsUsed) : L.submitVisit(m, t.startScore, r.total));
+  }, 1100);
+}
+
 actions['sc-confirm'] = () => {
-  const { t } = ctx();
+  const { t, m } = ctx();
   closeModal();
+  if (t.local) {
+    localX01Done(t, m);
+    save();
+    return ui.render();
+  }
   if (t.monrad) L.resolveMonrad(t);
   save();
   go(getBoard() ? '#/board' : `#/t/${t.id}`);
